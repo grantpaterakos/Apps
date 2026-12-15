@@ -22,12 +22,16 @@ Spaced-repetition flashcards for the Court of Master Sommeliers Certified exam. 
 
 Anki-style SM-2. New cards go through two short steps (1 min, 10 min), then graduate to 1 day. After that, each **Good** multiplies the gap by the card's ease (starts at 2.5×). **Again** sends the card back to relearning and lowers its ease; **Easy** raises it. A card counts as **solid** once its gap reaches 21 days. The study day rolls over at 4 am.
 
-Multiple-choice questions grade themselves: wrong = Again; right = you pick Hard (guessed), Good or Easy.
+## Quiz tab
+
+The question-bank workflow: **Practice** (pick topics, 10/20/40 questions, pull from all, unseen or missed-before, instant feedback with why each wrong option is wrong), **Retry queue** (a missed question needs two clean right answers to clear; a right-but-guessed answer keeps it in), **Drill weakest** (20 from your three lowest-accuracy topics) and **Exam simulation** (70 questions across all topics, no feedback until you submit, pass line 60%). Tap **I'm guessing** before answering to separate true knowledge from lucky guesses. Quiz answers don't change flashcard review dates.
+
+In the Study tab, multiple-choice questions also appear one at a time and grade themselves: wrong = Again; right = you pick Hard (guessed), Good or Easy.
 
 ## Where your data lives
 
 - On each device: `localStorage` (the app's own copy) plus Firestore's offline cache.
-- In the cloud: `sommApp/{your uid}/progress`, `/days`, `/mycards`, `/meta/settings` in the Dartly Firestore database.
+- In the cloud: `sommApp/{your uid}/progress`, `/days`, `/mycards`, `/quiz`, `/sittings`, `/meta/settings` in the Dartly Firestore database.
 
 If two devices review the same card while offline, the most recent review wins.
 

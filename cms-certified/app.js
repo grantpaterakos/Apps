@@ -21,16 +21,16 @@ const fmtIvl = (ms) => ms < 60 * MIN ? Math.max(1, Math.round(ms / MIN)) + "m" :
 // ---------- state ----------
 const LS = "cmsc-v1";
 let BUILTIN = [], MY = [], CARDS = [], BYID = new Map();
-let P = {}, DAYS = {}, SET = { newPerDay: 20, decks: [], lvl: "all", order: "cert", t: 0 };
+let Q = {}, SIT = [], P = {}, DAYS = {}, SET = { newPerDay: 20, decks: [], lvl: "all", order: "cert", t: 0 };
 let session = { done: 0, again: 0, history: [] };
 let current = null; // {card, shown, mcq:{order, picked}}
 let browsing = null, view = "study", syncState = "off", authUser = null, mergedOnce = false;
 
 function loadLocal() {
-  try { const s = JSON.parse(localStorage.getItem(LS) || "{}"); P = s.P || {}; DAYS = s.DAYS || {}; MY = s.MY || []; if (s.SET) SET = { ...SET, ...s.SET }; } catch (e) {}
+  try { const s = JSON.parse(localStorage.getItem(LS) || "{}"); P = s.P || {}; DAYS = s.DAYS || {}; MY = s.MY || []; Q = s.Q || {}; SIT = s.SIT || []; if (s.SET) SET = { ...SET, ...s.SET }; } catch (e) {}
 }
 let saveTimer = null;
-function saveLocal() { clearTimeout(saveTimer); saveTimer = setTimeout(() => { try { localStorage.setItem(LS, JSON.stringify({ P, DAYS, MY, SET })); } catch (e) { toast("Couldn't save on this device: storage full?"); } }, 150); }
+function saveLocal() { clearTimeout(saveTimer); saveTimer = setTimeout(() => { try { localStorage.setItem(LS, JSON.stringify({ P, DAYS, MY, SET, Q, SIT })); } catch (e) { toast("Couldn't save on this device: storage full?"); } }, 150); }
 function rebuildCards() { CARDS = BUILTIN.concat(MY); BYID = new Map(CARDS.map((c) => [c.id, c])); }
 
 // ---------- the scheduler (an Anki-style SM-2 variant) ----------
@@ -67,9 +67,8 @@ function inScope(c) {
   if (SET.decks.length && !SET.decks.includes(c.deck)) return false;
   return true;
 }
-const prio = (c) => c.deck === "Past misses" ? 0 : SET.order === "cert" ? (c.lvl === "cert" ? 1 : 2) : 1;
 function queues(t = now()) {
-  const learn = [], review = [], fresh = [];
+  const learn = [], review = []; let fresh = [];
   for (const c of CARDS) {
     if (!inScope(c)) continue;
     const p = P[c.id];
@@ -79,7 +78,14 @@ function queues(t = now()) {
   }
   learn.sort((a, b) => P[a.id].d - P[b.id].d);
   review.sort((a, b) => P[a.id].d - P[b.id].d);
-  fresh.sort((a, b) => prio(a) - prio(b) || (a.id < b.id ? -1 : 1)); // ids are hashes → stable pseudo-random order on every device
+  fresh.sort((a, b) => (a.id < b.id ? -1 : 1)); // ids are hashes → stable pseudo-random order on every device
+  if (SET.order === "cert") { // take turns: a past miss, a Certified card, a question, an Intro card…
+    const lanes = [fresh.filter((c) => c.deck === "Past misses"), fresh.filter((c) => c.deck !== "Past misses" && c.lvl === "cert"),
+      fresh.filter((c) => c.deck !== "Past misses" && c.lvl !== "cert" && c.t === "q"), fresh.filter((c) => c.deck !== "Past misses" && c.lvl !== "cert" && c.t !== "q")];
+    // start from the lane after the last new card you saw, so the turns carry on between answers
+    const start = ((DAYS[dayKey(t)] || {}).nw || 0) % 4;
+    fresh = []; for (let i = start; lanes.some((l) => l.length); i++) { const l = lanes[i % 4]; if (l.length) fresh.push(l.shift()); }
+  }
   const today = DAYS[dayKey(t)] || {};
   const newLeft = Math.max(0, SET.newPerDay - (today.nw || 0));
   return { learn, review, fresh: fresh.slice(0, newLeft), freshTotal: fresh.length, newLeft };
@@ -130,6 +136,7 @@ function render() {
   const main = $("#main");
   if (view === "study") main.innerHTML = `<div class="study-wrap">${studyView()}</div>`;
   else if (view === "decks") main.innerHTML = browsing != null ? browseView(browsing) : decksView();
+  else if (view === "quiz") main.innerHTML = quizView();
   else if (view === "progress") main.innerHTML = progressView();
   else main.innerHTML = settingsView();
 }
@@ -285,7 +292,7 @@ function progressView() {
       <h3>Coming due, next 14 days</h3>${bars(fc.map((n) => [n, 0]), fc.map((_, i) => i === 0 ? "today" : "+" + i), ["due"])}</div>
   </section>
   <section class="grid2">
-    <div class="panel"><h3>By deck</h3><table class="dtable"><thead><tr><th>Deck</th><th>Seen</th><th>Solid</th><th>Due</th></tr></thead><tbody>${deckStats().map((d) => `<tr><td>${esc(d.name)}</td><td>${d.seen}/${d.total}</td><td>${Math.round(100 * d.mature / d.total)}%</td><td>${d.due}</td></tr>`).join("")}</tbody></table></div>
+    <div class="panel"><h3>By deck</h3><table class="dtable"><thead><tr><th>Deck</th><th>Seen</th><th>Solid</th><th>Due</th><th>Quiz</th></tr></thead><tbody>${deckStats().map((d) => `<tr><td>${esc(d.name)}</td><td>${d.seen}/${d.total}</td><td>${Math.round(100 * d.mature / d.total)}%</td><td>${d.due}</td><td>${(() => { const x = deckAcc().get(d.name); return x ? Math.round(100 * x.k / x.a) + "%" : "–"; })()}</td></tr>`).join("")}</tbody></table></div>
     <div class="panel"><h3>Keep missing</h3>${leeches.length ? `<ul class="blist">${leeches.map((c) => `<li data-id="${c.id}"><div><b>${esc(c.t === "q" ? c.q : c.f)}</b><span>${esc(c.t === "q" ? c.o[c.c] : c.b)}</span></div><small>missed ${P[c.id].l}× · ${esc(c.deck)}</small></li>`).join("")}</ul>` : `<p class="mini">Cards you miss twice or more show up here.</p>`}</div>
   </section>`;
 }
@@ -313,7 +320,7 @@ function settingsView() {
         <div class="row"><button class="btn" id="savecfg">Save and connect</button>${cfg && cfg.from === "device" ? `<button class="btn ghost" id="clearcfg">Remove from this device</button>` : ""}</div></details></div>
     <div class="panel"><h2>Study</h2>
       <label>New cards per day <input id="npd" type="number" min="0" max="200" value="${SET.newPerDay}"></label>
-      <label>Order of new cards <select id="order"><option value="cert" ${SET.order === "cert" ? "selected" : ""}>Past misses, then Certified, then Intro</option><option value="mix" ${SET.order === "mix" ? "selected" : ""}>Past misses, then everything mixed</option></select></label>
+      <label>Order of new cards <select id="order"><option value="cert" ${SET.order === "cert" ? "selected" : ""}>Take turns: past misses, Certified, questions, Intro</option><option value="mix" ${SET.order === "mix" ? "selected" : ""}>Fully shuffled</option></select></label>
       <h3>Backup</h3><div class="row"><button class="btn ghost" id="export">Export progress</button><label class="btn ghost file">Import progress<input type="file" id="import" accept="application/json" hidden></label></div>
       <h3>Add cards in bulk</h3><p class="mini">A JSON list of {"f","b","w","deck","lvl"} flashcards or {"q","o":[4],"c":index,"e","deck"} questions.</p>
       <label class="btn ghost file">Import cards<input type="file" id="importcards" accept="application/json" hidden></label>
@@ -328,6 +335,160 @@ function renderSync() {
   el.textContent = txt; el.className = "pill " + cls;
 }
 
+// ---------- Quiz mode (the question-bank workflow) ----------
+// Separate from the flashcard schedule: quiz answers don't move a card's review date.
+// Q[id] = { a: attempts, k: correct, g: lucky guesses, rq: right answers still needed to leave the retry queue, t: last }
+// SIT = past sittings: { id, t, mode, n, k, kt (correct without guessing), ms, by: {deck: [k, n]} }
+const PASS = 60, EXAM_N = 70;
+let QZ = null; // the session in progress
+const QS = () => CARDS.filter((c) => c.t === "q" && !(P[c.id] && P[c.id].x));
+function qDecks() { const m = new Map(); for (const c of QS()) m.set(c.deck, (m.get(c.deck) || 0) + 1); return [...m]; }
+function deckAcc() {
+  const m = new Map();
+  for (const c of QS()) { const q = Q[c.id]; if (!q || !q.a) continue; const d = m.get(c.deck) || { a: 0, k: 0 }; d.a += q.a; d.k += q.k; m.set(c.deck, d); }
+  return m;
+}
+const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+function optOrder(c) {
+  const idx = c.o.map((_, i) => i), tail = idx.filter((i) => /of the above/i.test(c.o[i])), head = idx.filter((i) => !tail.includes(i));
+  return shuffle(head).concat(tail);
+}
+function startQuiz(mode) {
+  let pool = QS();
+  const QZS = SET.quiz || { decks: [], n: 20, from: "all" };
+  if (mode === "practice") {
+    if (QZS.decks.length) pool = pool.filter((c) => QZS.decks.includes(c.deck));
+    if (QZS.from === "unseen") pool = pool.filter((c) => !Q[c.id]);
+    if (QZS.from === "missed") pool = pool.filter((c) => Q[c.id] && Q[c.id].k < Q[c.id].a);
+    pool = shuffle(pool).slice(0, QZS.n);
+  } else if (mode === "retry") {
+    pool = shuffle(pool.filter((c) => Q[c.id] && Q[c.id].rq > 0)).slice(0, 40);
+  } else if (mode === "drill") {
+    const acc = deckAcc(), ranked = [...acc].filter(([, d]) => d.a >= 5).sort((x, y) => x[1].k / x[1].a - y[1].k / y[1].a).slice(0, 3).map(([d]) => d);
+    const weak = ranked.length ? pool.filter((c) => ranked.includes(c.deck)) : pool;
+    // missed-before first, then unseen, then the rest
+    const score = (c) => { const q = Q[c.id]; return !q ? 1 : q.k < q.a ? 0 : 2; };
+    pool = shuffle(weak).sort((a, b) => score(a) - score(b)).slice(0, 20);
+    if (!pool.length) return toast("Answer a few quizzes first");
+  } else if (mode === "exam") {
+    // spread across decks in proportion to their size
+    const by = new Map(); for (const c of shuffle(pool)) { if (!by.has(c.deck)) by.set(c.deck, []); by.get(c.deck).push(c); }
+    const total = pool.length, out = [];
+    for (const [, list] of by) out.push(...list.slice(0, Math.round(EXAM_N * list.length / total)));
+    const used = new Set(out.map((c) => c.id)); for (const c of shuffle(pool)) { if (out.length >= EXAM_N) break; if (!used.has(c.id)) out.push(c); }
+    pool = shuffle(out).slice(0, EXAM_N);
+  }
+  if (!pool.length) return toast(mode === "retry" ? "Retry queue is empty" : "No questions match: widen the decks");
+  QZ = { mode, exam: mode === "exam", items: pool.map((c) => ({ id: c.id, order: optOrder(c), picked: null, guess: false, flag: false })), i: 0, t0: now(), done: false };
+  view = "quiz"; render(); window.scrollTo(0, 0);
+}
+function recordQuiz(it) {
+  const c = BYID.get(it.id), ok = it.picked === c.c, q = Q[it.id] || { a: 0, k: 0, g: 0, rq: 0 };
+  q.a++; if (ok) q.k++; if (ok && it.guess) q.g++;
+  q.rq = !ok ? 2 : it.guess ? Math.max(q.rq, 1) : Math.max(0, q.rq - 1); // a miss needs 2 clean right answers to clear
+  q.t = now(); Q[it.id] = q; Sync.putQuiz(it.id, q);
+}
+function finishQuiz() {
+  if (QZ.exam) QZ.items.forEach((it) => it.picked != null && recordQuiz(it));
+  const by = {}; let k = 0, kt = 0;
+  for (const it of QZ.items) { const c = BYID.get(it.id), ok = it.picked === c.c; const d = (by[c.deck] = by[c.deck] || [0, 0]); d[1]++; if (ok) { d[0]++; k++; if (!it.guess) kt++; } }
+  const s = { id: "s" + now().toString(36), t: now(), mode: QZ.mode, n: QZ.items.length, k, kt, ms: now() - QZ.t0, by };
+  SIT = [s, ...SIT.filter((x) => x.id !== s.id)].slice(0, 200); Sync.putSitting(s);
+  QZ.done = true; QZ.result = s; saveLocal(); render(); window.scrollTo(0, 0);
+}
+const MODE_NAME = { practice: "Practice", retry: "Retry queue", drill: "Drill weakest", exam: "Exam simulation" };
+function quizView() { return !QZ ? quizHome() : QZ.done ? quizResults() : quizQuestion(); }
+function quizHome() {
+  const all = QS(), seen = all.filter((c) => Q[c.id]), retry = all.filter((c) => Q[c.id] && Q[c.id].rq > 0).length;
+  let a = 0, k = 0; for (const c of seen) { a += Q[c.id].a; k += Q[c.id].k; }
+  const QZS = SET.quiz || { decks: [], n: 20, from: "all" }, acc = deckAcc();
+  const exams = SIT.filter((s) => s.mode === "exam").slice(0, 3);
+  const ready = exams.length ? Math.round(exams.reduce((x, s) => x + 100 * s.kt / s.n, 0) / exams.length) : null;
+  return `<section class="stats">
+    <div class="tile"><b>${seen.length}<small class="of">/${all.length}</small></b><span>questions answered</span></div>
+    <div class="tile"><b>${a ? Math.round(100 * k / a) + "%" : "–"}</b><span>raw accuracy</span></div>
+    <div class="tile"><b>${retry}</b><span>in retry queue</span></div>
+    <div class="tile"><b>${ready != null ? ready + "%" : "–"}</b><span>readiness, last ${exams.length || 3} exams</span></div>
+  </section>
+  <section class="grid2">
+    <div class="panel"><h2>Practice</h2>
+      <p class="mini">Instant feedback after each question, with why the other options are wrong.</p>
+      <h3>Pull from</h3><div class="seg" role="group">${[["all", "All"], ["unseen", "Unseen"], ["missed", "Missed before"]].map(([v, l]) => `<button data-qfrom="${v}" aria-pressed="${QZS.from === v}">${l}</button>`).join("")}</div>
+      <h3>Questions</h3><div class="seg" role="group">${[10, 20, 40].map((n) => `<button data-qn="${n}" aria-pressed="${QZS.n === n}">${n}</button>`).join("")}</div>
+      <h3>Topics <span class="mini">(none ticked = all)</span></h3>
+      <div class="chips">${qDecks().map(([d, n]) => { const s = acc.get(d); return `<button class="chip" data-qdeck="${esc(d)}" aria-pressed="${QZS.decks.includes(d)}">${esc(d)} <small>${n}${s ? " · " + Math.round(100 * s.k / s.a) + "%" : ""}</small></button>`; }).join("")}</div>
+      <div class="row"><button class="btn" data-quiz="practice">Start practice</button></div></div>
+    <div class="panel"><h2>Focused work</h2>
+      <div class="qmode"><div><b>Retry queue</b><span>Questions you missed. Each needs two clean right answers to clear.</span></div><button class="btn ${retry ? "" : "ghost"}" data-quiz="retry" ${retry ? "" : "disabled"}>${retry ? "Retry " + Math.min(retry, 40) : "Empty"}</button></div>
+      <div class="qmode"><div><b>Drill weakest</b><span>20 questions from your three lowest-accuracy topics, misses first.</span></div><button class="btn ghost" data-quiz="drill">Drill</button></div>
+      <div class="qmode"><div><b>Exam simulation</b><span>${EXAM_N} questions across all topics, no feedback until you submit. Pass line ${PASS}%.</span></div><button class="btn ghost" data-quiz="exam">Start timed exam</button></div>
+      <h3>Past sittings</h3>${SIT.length ? `<table class="dtable"><thead><tr><th>Date</th><th>Mode</th><th>Score</th><th>True</th></tr></thead><tbody>${SIT.slice(0, 8).map((s) => `<tr><td>${new Date(s.t).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</td><td>${MODE_NAME[s.mode] || s.mode}</td><td>${Math.round(100 * s.k / s.n)}%</td><td>${Math.round(100 * s.kt / s.n)}%</td></tr>`).join("")}</tbody></table>` : `<p class="mini">None yet.</p>`}
+    </div></section>`;
+}
+function quizQuestion() {
+  const it = QZ.items[QZ.i], c = BYID.get(it.id), L = "ABCD", answered = !QZ.exam && it.picked != null;
+  const opts = it.order.map((oi, n) => {
+    let cls = "";
+    if (answered) cls = oi === c.c ? "right" : oi === it.picked ? "wrong" : "dim";
+    else if (QZ.exam && it.picked === oi) cls = "picked";
+    const why = answered && oi !== c.c && c.ww && c.ww[oi] ? `<small>${esc(c.ww[oi])}</small>` : "";
+    return `<button class="opt ${cls}" data-qo="${oi}" ${answered ? "disabled" : ""}><b>${L[n]}</b><span>${esc(c.o[oi])}${why}</span></button>`;
+  }).join("");
+  const ok = it.picked === c.c;
+  const foot = answered ? `<div class="verdict ${ok ? "ok" : "no"}">${ok ? (it.guess ? "Right, but a guess: it stays in the retry queue." : "Right.") : "Not quite."} ${esc(c.e || "")}</div>` : "";
+  const last = QZ.i === QZ.items.length - 1;
+  const nav = QZ.exam
+    ? `<div class="row qnav"><button class="btn ghost" data-qnav="-1" ${QZ.i ? "" : "disabled"}>Back</button><button class="btn ghost" id="qflag">${it.flag ? "Unflag" : "Flag"}</button>${last ? `<button class="btn" id="qsubmit">Submit exam</button>` : `<button class="btn" data-qnav="1">Next</button>`}</div>
+       <details class="jump"><summary>Jump to (${QZ.items.filter((x) => x.picked != null).length}/${QZ.items.length} answered)</summary><div class="grid">${QZ.items.map((x, n) => `<button data-qjump="${n}" class="${x.picked != null ? "a" : ""} ${x.flag ? "f" : ""} ${n === QZ.i ? "cur" : ""}">${n + 1}</button>`).join("")}</div><button class="btn" id="qsubmit2">Submit exam</button></details>`
+    : answered ? `<div class="row qnav"><button class="btn" data-qnav="1">${last ? "See results" : "Next"} <kbd>enter</kbd></button></div>` : "";
+  const mins = Math.floor((now() - QZ.t0) / MIN);
+  return `<div class="study-wrap"><div class="counts"><span>${MODE_NAME[QZ.mode]} · ${QZ.i + 1} / ${QZ.items.length}</span>${QZ.exam ? `<span class="rev">${mins} min</span>` : ""}<button class="link" id="qquit">End</button></div>
+    <section class="card mcq"><div class="eyebrow"><span>${esc(c.deck)}${c.sub ? " · " + esc(c.sub) : ""}</span><span>${Q[c.id] ? `answered ${Q[c.id].a}× · ${Q[c.id].k} right` : "first time"}</span></div>
+    <div class="q">${esc(c.q)}</div>
+    ${answered ? "" : `<button class="guess" id="qguess" aria-pressed="${it.guess}">${it.guess ? "✓ " : ""}I'm guessing <kbd>g</kbd></button>`}
+    <div class="opts">${opts}</div>${foot}</section>${nav}<div class="meta">${esc(c.src || "")}</div></div>`;
+}
+function quizResults() {
+  const s = QZ.result, pct = Math.round(100 * s.k / s.n), tpct = Math.round(100 * s.kt / s.n), lucky = s.k - s.kt;
+  const misses = QZ.items.filter((it) => it.picked !== BYID.get(it.id).c);
+  return `<div class="study-wrap"><section class="card done"><h2>${QZ.exam ? (pct >= PASS ? "Pass" : "Below the line") : "Session done"}: ${pct}%</h2>
+    <p>${s.k} of ${s.n} right · true knowledge ${tpct}% (${lucky} lucky ${lucky === 1 ? "guess" : "guesses"}) · ${Math.round(s.ms / MIN)} min${QZ.exam ? ` · pass line ${PASS}%` : ""}</p>
+    <div class="row"><button class="btn" data-quiz="${QZ.mode}">Another session</button><button class="btn ghost" id="qhome">Quiz home</button></div></section>
+    <section class="panel"><h3>By topic</h3><table class="dtable"><tbody>${Object.entries(s.by).sort((a, b) => a[1][0] / a[1][1] - b[1][0] / b[1][1]).map(([d, [k, n]]) => `<tr><td>${esc(d)}</td><td>${k}/${n}</td><td>${Math.round(100 * k / n)}%</td></tr>`).join("")}</tbody></table></section>
+    <section class="panel"><h3>Walk through misses (${misses.length})</h3>${misses.length ? misses.map((it) => { const c = BYID.get(it.id); return `<details class="miss"><summary>${esc(c.q)}</summary><p>${it.picked != null ? `You picked: <span class="bad">${esc(c.o[it.picked])}</span><br>` : "Not answered<br>"}Answer: <b class="good">${esc(c.o[c.c])}</b></p><p class="mini">${esc(c.e || "")}</p>${it.picked != null && c.ww && c.ww[it.picked] ? `<p class="mini">Why not yours: ${esc(c.ww[it.picked])}</p>` : ""}</details>`; }).join("") : `<p class="mini">None. Clean sheet.</p>`}</section></div>`;
+}
+function quizClick(el) {
+  const QZS = (SET.quiz = SET.quiz || { decks: [], n: 20, from: "all" });
+  if (el.dataset.quiz) { startQuiz(el.dataset.quiz); return true; }
+  if (el.dataset.qfrom) { setSettings({ quiz: { ...QZS, from: el.dataset.qfrom } }); render(); return true; }
+  if (el.dataset.qn) { setSettings({ quiz: { ...QZS, n: +el.dataset.qn } }); render(); return true; }
+  if (el.dataset.qdeck != null) { const d = el.dataset.qdeck; setSettings({ quiz: { ...QZS, decks: QZS.decks.includes(d) ? QZS.decks.filter((x) => x !== d) : [...QZS.decks, d] } }); render(); return true; }
+  if (!QZ) return false;
+  const it = QZ.items[QZ.i];
+  if (el.id === "qguess") { it.guess = !it.guess; render(); return true; }
+  if (el.dataset.qo != null) {
+    if (QZ.exam) { it.picked = +el.dataset.qo; render(); }
+    else if (it.picked == null) { it.picked = +el.dataset.qo; recordQuiz(it); saveLocal(); render(); }
+    return true;
+  }
+  if (el.dataset.qnav) { const n = QZ.i + +el.dataset.qnav; if (n >= QZ.items.length) finishQuiz(); else { QZ.i = Math.max(0, n); render(); window.scrollTo(0, 0); } return true; }
+  if (el.dataset.qjump) { QZ.i = +el.dataset.qjump; render(); return true; }
+  if (el.id === "qflag") { it.flag = !it.flag; render(); return true; }
+  if (el.id === "qsubmit" || el.id === "qsubmit2") { const left = QZ.items.filter((x) => x.picked == null).length; if (!left || confirm(`${left} unanswered. Submit anyway?`)) finishQuiz(); return true; }
+  if (el.id === "qquit") { if (QZ.exam && !confirm("End this exam? Nothing is scored.")) return true; if (!QZ.exam && QZ.items.some((x) => x.picked != null)) { QZ.items = QZ.items.filter((x) => x.picked != null); finishQuiz(); } else { QZ = null; render(); } return true; }
+  if (el.id === "qhome") { QZ = null; render(); return true; }
+  return false;
+}
+function quizKey(e, k) {
+  if (!QZ || QZ.done) return false;
+  const it = QZ.items[QZ.i];
+  if (k === "g" && (QZ.exam || it.picked == null)) { it.guess = !it.guess; render(); return true; }
+  if ("abcd".includes(k) && k.length === 1 && (QZ.exam || it.picked == null)) { const oi = it.order["abcd".indexOf(k)]; if (oi != null) quizClick({ dataset: { qo: String(oi) } }); return true; }
+  if ((k === "enter" || k === "arrowright") && (QZ.exam || it.picked != null)) { e.preventDefault(); quizClick({ dataset: { qnav: "1" } }); return true; }
+  if (k === "arrowleft" && QZ.exam) { quizClick({ dataset: { qnav: "-1" } }); return true; }
+  return false;
+}
+
 // ---------- modal & toast ----------
 function modal(html) { const m = $("#modal"); m.innerHTML = `<div class="sheet" role="dialog" aria-modal="true">${html}</div>`; m.hidden = false; }
 function closeModal() { $("#modal").hidden = true; $("#modal").innerHTML = ""; }
@@ -338,6 +499,7 @@ function setSettings(patch) { SET = { ...SET, ...patch, t: now() }; saveLocal();
 document.addEventListener("click", async (e) => {
   const el = e.target.closest("button, li[data-id], [data-go]"); if (!el) return;
   if (el.dataset.view) { view = el.dataset.view; browsing = null; render(); return; }
+  if (quizClick(el)) return;
   if (el.dataset.go) { view = el.dataset.go; closeModal(); render(); return; }
   if (el.id === "show") { current.shown = true; render(); return; }
   if (el.dataset.g) { answer(+el.dataset.g); return; }
@@ -414,8 +576,10 @@ function authMsg(err) {
     c.includes("operation-not-allowed") ? "Email/password sign-in isn't enabled in Firebase yet" : c.includes("api-key") ? "The Firebase API key isn't valid" : (err.message || "Something went wrong");
 }
 document.addEventListener("keydown", (e) => {
-  if (e.target.closest("input, textarea, select") || !$("#modal").hidden || view !== "study" || !current) return;
+  if (e.target.closest("input, textarea, select") || !$("#modal").hidden) return;
   const k = e.key.toLowerCase();
+  if (view === "quiz") { quizKey(e, k); return; }
+  if (view !== "study" || !current) return;
   if (current.card.t === "c" && !current.shown && (k === " " || k === "enter")) { e.preventDefault(); current.shown = true; render(); return; }
   if (current.card.t === "q" && current.picked == null && "abcd".includes(k) && k) { const oi = current.order["abcd".indexOf(k)]; if (oi != null) { current.picked = oi; render(); } return; }
   const btn = $(`.grades [data-g="${k}"]`); if (btn) { answer(+k); return; }
@@ -441,7 +605,7 @@ const handlers = {
       mergedOnce = true;
       const up = {}; for (const [id, p] of Object.entries(P)) if (!RT.has(id) || (p.t || 0) > RT.get(id)) up[id] = p;
       const myUp = MY;
-      if (Object.keys(up).length || myUp.length) Sync.uploadAll({ progress: up, days: {}, mycards: myUp }).catch((e) => console.warn(e));
+      if (Object.keys(up).length || myUp.length || Object.keys(Q).length || SIT.length) Sync.uploadAll({ progress: up, days: {}, mycards: myUp, quiz: Q, sittings: SIT }).catch((e) => console.warn(e));
       for (const [k, d] of Object.entries(DAYS)) Sync.bumpDay(k, {}); // ensure day docs exist; counts merge below
     }
     saveLocal(); if (view !== "study" || !current) render(); else renderSync();
@@ -461,6 +625,8 @@ const handlers = {
     for (const ch of changes) { MY = MY.filter((c) => c.id !== ch.id); if (ch.type !== "removed") MY.push(ch.data); }
     rebuildCards(); saveLocal(); if (view !== "study") render();
   },
+  onQuiz(changes) { for (const ch of changes) { if (ch.type === "removed") delete Q[ch.id]; else if (!Q[ch.id] || (ch.data.t || 0) >= (Q[ch.id].t || 0)) Q[ch.id] = ch.data; } saveLocal(); if (view === "quiz" && (!QZ || QZ.done)) render(); },
+  onSittings(changes) { for (const ch of changes) { SIT = SIT.filter((x) => x.id !== ch.id); if (ch.type !== "removed") SIT.push(ch.data); } SIT.sort((a, b) => b.t - a.t); saveLocal(); if (view === "quiz" && !QZ) render(); },
   onSettings(s) { if ((s.t || 0) > (SET.t || 0)) { SET = { ...SET, ...s }; saveLocal(); if (view !== "study") render(); } },
   onStatus(s, err) { syncState = s; if (err) { console.warn(err); if (/permission/i.test(err.message)) toast("Firestore refused: check the security rules"); } renderSync(); },
 };

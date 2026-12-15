@@ -37,7 +37,7 @@ h1 small{font:500 .7rem var(--body);color:var(--muted);letter-spacing:.1em;text-
 .pill{font-size:.75rem;padding:3px 10px;border-radius:999px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
 .pill.ok{color:var(--good);border-color:currentColor}.pill.pend{color:var(--hard);border-color:currentColor}.pill.err{color:var(--again);border-color:currentColor}
 main{flex:1;width:100%;max-width:1100px;margin:0 auto;padding:6px 16px 96px;display:flex;flex-direction:column;gap:12px}
-nav.tabs{position:fixed;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(4,1fr);background:var(--surface);border-top:1px solid var(--line);
+nav.tabs{position:fixed;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(5,1fr);background:var(--surface);border-top:1px solid var(--line);
   padding-bottom:env(safe-area-inset-bottom);z-index:5}
 nav.tabs button{background:none;border:0;color:var(--muted);font:500 .78rem var(--body);padding:10px 0 8px;display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer}
 nav.tabs button svg{width:22px;height:22px}
@@ -152,6 +152,29 @@ code{font-size:.8rem;background:var(--bg);padding:2px 6px;border-radius:6px;word
 .sheet li.right{color:var(--good);font-weight:600}
 #toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:.9rem;z-index:30;max-width:90vw}
 #update{position:fixed;top:calc(8px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:30}
+.tile b small.of{font:400 .9rem var(--body);color:var(--muted)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.chip{border:1px solid var(--line);background:none;color:var(--fg);border-radius:999px;padding:6px 12px;font:500 .85rem var(--body);cursor:pointer}
+.chip small{color:var(--muted);font-weight:400}
+.chip[aria-pressed="true"]{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}
+.chip[aria-pressed="true"] small{color:inherit;opacity:.8}
+.qmode{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.qmode div{display:flex;flex-direction:column}.qmode span{font-size:.85rem;color:var(--muted)}.qmode .btn{flex:none}
+.btn:disabled{opacity:.5;cursor:default}
+.guess{align-self:flex-start;border:1px dashed var(--line);background:none;color:var(--muted);border-radius:999px;padding:5px 12px;font:500 .8rem var(--body);cursor:pointer}
+.guess[aria-pressed="true"]{border-style:solid;border-color:var(--hard);color:var(--hard)}
+.guess kbd,.qnav kbd{font:500 .7rem var(--body);opacity:.7;border:1px solid currentColor;border-radius:4px;padding:0 4px}
+@media (hover:none){.guess kbd,.qnav kbd{display:none}}
+.opt.picked{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,var(--surface))}
+.qnav{justify-content:flex-end}.qnav .btn{min-width:96px}
+.jump summary{font-size:.85rem;color:var(--muted)}
+.jump .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(40px,1fr));gap:6px;margin:8px 0 12px}
+.jump .grid button{border:1px solid var(--line);background:var(--surface);color:var(--fg);border-radius:8px;padding:6px 0;font:500 .8rem var(--body);cursor:pointer}
+.jump .grid button.a{background:color-mix(in srgb,var(--accent) 15%,var(--surface))}
+.jump .grid button.f{border-color:var(--hard);border-width:2px}
+.jump .grid button.cur{outline:2px solid var(--fg)}
+details.miss{border-bottom:1px solid var(--line);padding:10px 0}details.miss summary{cursor:pointer;font-weight:500}
+.bad{color:var(--again)}.good{color:var(--good)}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -159,6 +182,7 @@ code{font-size:.8rem;background:var(--bg);padding:2px 6px;border-radius:6px;word
 <header><h1>Certified<small>CMS theory</small></h1><span id="sync" class="pill off">Local only</span></header>
 <nav class="tabs" aria-label="Sections">
   <button data-view="study" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3h8l-.6 6.2a3.4 3.4 0 0 1-6.8 0z"/><path d="M12 12.6V20M8.5 20h7"/></svg>Study</button>
+  <button data-view="quiz"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01"/></svg>Quiz</button>
   <button data-view="decks"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="7" width="13" height="13" rx="2"/><path d="M8 4h10a2 2 0 0 1 2 2v10"/></svg>Decks</button>
   <button data-view="progress"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Progress</button>
   <button data-view="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Account</button>
@@ -167,7 +191,7 @@ code{font-size:.8rem;background:var(--bg);padding:2px 6px;border-radius:6px;word
 <div id="modal" hidden></div>
 <div id="toast" hidden></div>
 <button id="update" class="btn" hidden>Update ready: tap to reload</button>
-<script>window.__appVersion="1.0.0";</script>
+<script>window.__appVersion="1.1.0";</script>
 <script type="module" src="app.js"></script>
 </body>
 </html>

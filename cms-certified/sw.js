@@ -2,7 +2,7 @@
 // for this app. It saves a copy of every app file on first visit and answers from that
 // copy when there's no connection, which is what makes the app work on a plane.
 // Bump VERSION whenever app files change, so devices fetch the new copy.
-const VERSION = "cmsc-1.0.0";
+const VERSION = "cmsc-1.1.0";
 const FILES = [
   "./", "index.html", "app.js", "sync.js", "firebase-config.js", "vendor/firebase.js",
   "data/cards.json", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png",
